@@ -50,6 +50,23 @@ Approx. size: ~200MB
 | Python | 3.12 / 3.13 / 3.14 (pre-installed via uv) |
 | uv | latest (package manager) |
 | build-essential | gcc, g++, make |
+| Node.js + git | **only `-node` tags** (default Node 20.19.0) — for Gitea/GitHub Actions JS actions |
+
+### `-node` series (CI)
+
+Same matrix as base, with suffix `-node` / `-china-node`:
+
+| Tag | Contents |
+|-----|----------|
+| `py3.13-ubuntu24.04-node` | Python + uv + Node 20 + git |
+| `py3.13-ubuntu24.04-china-node` | above + Aliyun apt/PyPI + npmmirror Node |
+
+```bash
+./scripts/build.sh -u 24.04 -p 3.13 -c -n \
+  --push -t git.bmio.net:19443/base/docker-devpack:py3.13-ubuntu24.04-china-node
+```
+
+Use these for Gitea Actions `container:` jobs that run `actions/checkout` (needs `node` + `git`). Plain tags stay Node-free / smaller.
 
 Pre-installed Python is managed by uv and located at `/home/app/.local/share/uv/python/`.
 

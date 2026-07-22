@@ -1,14 +1,18 @@
 # ── devpack/minimal ───────────────────────────────────────────────
 # Ubuntu + Python (via uv) + uv package manager
+# Optional: Node.js (+ git) for Gitea/GitHub Actions JS actions
 #
 # Build args:
 #   UBUNTU_VERSION  22.04 | 24.04 | 26.04   (default 26.04)
 #   PYTHON_VERSION  3.12  | 3.13  | 3.14    (default 3.14)
 #   UV_VERSION      any uv tag              (default latest)
 #   CHINA_MIRROR    true  | false           (default false)
+#   NODE_VERSION    empty | 20.19.0 ...     (default empty = no Node)
+#                   When set, also installs git (for actions/checkout)
 #
 # Usage:
 #   docker build --build-arg PYTHON_VERSION=3.12 -f Dockerfile.minimal -t devpack:minimal .
+#   docker build --build-arg NODE_VERSION=20.19.0 -f Dockerfile.minimal -t devpack:node .
 #
 # Downstream Dockerfile tips:
 #   - USER root                # if you need to install more system packages
@@ -28,6 +32,7 @@ ARG UBUNTU_VERSION
 ARG PYTHON_VERSION=3.14
 ARG UV_VERSION=latest
 ARG CHINA_MIRROR=false
+ARG NODE_VERSION=
 
 ENV DEBIAN_FRONTEND=noninteractive \
     UV_COMPILE_BYTECODE=0 \
@@ -52,8 +57,31 @@ RUN set -eux; \
     apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends \
     ca-certificates \
     curl \
+    xz-utils \
     build-essential \
     && rm -rf /var/lib/apt/lists/*
+
+# ── Optional Node.js (+ git) for CI / JS actions ─────────────────
+# Tag convention: ...-node / ...-china-node when NODE_VERSION is set.
+RUN set -eux; \
+    if [ -n "${NODE_VERSION}" ]; then \
+      apt-get update && apt-get install -y --no-install-recommends git \
+        && rm -rf /var/lib/apt/lists/*; \
+      ARCH="$(uname -m)"; \
+      case "$ARCH" in \
+        x86_64) NODE_ARCH=x64 ;; \
+        aarch64|arm64) NODE_ARCH=arm64 ;; \
+        *) echo "unsupported arch: $ARCH"; exit 1 ;; \
+      esac; \
+      if [ "$CHINA_MIRROR" = "true" ]; then \
+        NODE_BASE="https://npmmirror.com/mirrors/node"; \
+      else \
+        NODE_BASE="https://nodejs.org/dist"; \
+      fi; \
+      curl -fsSL "${NODE_BASE}/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-${NODE_ARCH}.tar.xz" \
+        | tar -xJ -C /usr/local --strip-components=1; \
+      node -v; npm -v; git --version; \
+    fi
 
 # ── uv (copied from official image) ──────────────────────────────
 COPY --from=uv /uv /uvx /usr/local/bin/

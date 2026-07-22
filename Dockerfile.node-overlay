@@ -1,0 +1,39 @@
+# ==============================================================================
+# Author: Eliyar Eziz(eliyar917@gmail.com)
+# Description: Layer Node.js (+ git) onto an existing docker-devpack image
+#
+# Usage:
+#   docker build -f Dockerfile.node-overlay \
+#     --build-arg BASE_IMAGE=git.bmio.net:19443/base/docker-devpack:py3.13-ubuntu24.04-china \
+#     --build-arg CHINA_MIRROR=true \
+#     -t git.bmio.net:19443/base/docker-devpack:py3.13-ubuntu24.04-china-node .
+#
+# Copyright (c) 2025. All rights reserved.
+# ==============================================================================
+
+ARG BASE_IMAGE=git.bmio.net:19443/base/docker-devpack:py3.13-ubuntu24.04-china
+FROM ${BASE_IMAGE}
+
+ARG NODE_VERSION=20.19.0
+ARG CHINA_MIRROR=true
+
+USER root
+RUN set -eux; \
+    apt-get update && apt-get install -y --no-install-recommends git xz-utils curl ca-certificates \
+      && rm -rf /var/lib/apt/lists/*; \
+    ARCH="$(uname -m)"; \
+    case "$ARCH" in \
+      x86_64) NODE_ARCH=x64 ;; \
+      aarch64|arm64) NODE_ARCH=arm64 ;; \
+      *) echo "unsupported arch: $ARCH"; exit 1 ;; \
+    esac; \
+    if [ "$CHINA_MIRROR" = "true" ]; then \
+      NODE_BASE="https://npmmirror.com/mirrors/node"; \
+    else \
+      NODE_BASE="https://nodejs.org/dist"; \
+    fi; \
+    curl -fsSL "${NODE_BASE}/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-${NODE_ARCH}.tar.xz" \
+      | tar -xJ -C /usr/local --strip-components=1; \
+    node -v; npm -v; git --version
+
+USER app

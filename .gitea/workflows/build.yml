@@ -11,6 +11,7 @@ on:
 env:
   REGISTRY: ${{ secrets.REGISTRY || "gitea.example.com" }}
   IMAGE_NAME: ${{ github.repository }}
+  NODE_VERSION: "20.19.0"
 
 jobs:
   build:
@@ -69,5 +70,64 @@ jobs:
             ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:py${{ matrix.python }}${{ steps.tag.outputs.suffix }}
             ${{ steps.latest.outputs.is_latest == 'true' && format('{0}/{1}:latest', env.REGISTRY, env.IMAGE_NAME) || '' }}
             ${{ steps.latest_china.outputs.is_latest_china == 'true' && format('{0}/{1}:latest-china', env.REGISTRY, env.IMAGE_NAME) || '' }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  # CI series: same Python matrix subset + Node 20 + git (−node / −china-node)
+  build-node:
+    strategy:
+      matrix:
+        include:
+          - ubuntu: "24.04"
+            python: "3.13"
+            mirror: false
+          - ubuntu: "24.04"
+            python: "3.13"
+            mirror: true
+          - ubuntu: "26.04"
+            python: "3.14"
+            mirror: false
+          - ubuntu: "26.04"
+            python: "3.14"
+            mirror: true
+      fail-fast: false
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-qemu-action@v3
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Login to Container Registry
+        if: github.event_name != "pull_request"
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ secrets.REGISTRY_USERNAME }}
+          password: ${{ secrets.REGISTRY_PASSWORD }}
+
+      - name: Compute tag suffix
+        id: tag
+        run: |
+          SUFFIX="-node"
+          [ "${{ matrix.mirror }}" = "true" ] && SUFFIX="-china-node"
+          echo "suffix=${SUFFIX}" >> "$GITHUB_OUTPUT"
+
+      - name: Build & Push (node)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile.minimal
+          build-args: |
+            UBUNTU_VERSION=${{ matrix.ubuntu }}
+            PYTHON_VERSION=${{ matrix.python }}
+            CHINA_MIRROR=${{ matrix.mirror }}
+            NODE_VERSION=${{ env.NODE_VERSION }}
+          platforms: linux/amd64,linux/arm64
+          push: ${{ github.event_name != "pull_request" }}
+          tags: |
+            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:py${{ matrix.python }}-ubuntu${{ matrix.ubuntu }}${{ steps.tag.outputs.suffix }}
+            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:py${{ matrix.python }}${{ steps.tag.outputs.suffix }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
