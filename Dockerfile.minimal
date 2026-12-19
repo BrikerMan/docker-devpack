@@ -40,6 +40,10 @@ ENV DEBIAN_FRONTEND=noninteractive \
     LINES=50
 
 # ── APT mirror (Aliyun) + System dependencies ──────────────────────
+# update/upgrade/install is retried up to 3x: Ubuntu archive races are
+# transient (the index can list a .deb the pool has already replaced — e.g.
+# dpkg_1.23.7ubuntu1.1_arm64.deb 404 on 2026-12-15), and one failed matrix
+# leg skips the report job and the whole biweekly Release.
 RUN set -eux; \
     if [ "$CHINA_MIRROR" = "true" ]; then \
       sed -i 's|http://archive.ubuntu.com/ubuntu|http://mirrors.aliyun.com/ubuntu|g' /etc/apt/sources.list 2>/dev/null || true; \
@@ -49,13 +53,21 @@ RUN set -eux; \
       sed -i 's|http://security.ubuntu.com/ubuntu|http://mirrors.aliyun.com/ubuntu|g' /etc/apt/sources.list.d/*.sources 2>/dev/null || true; \
       sed -i 's|http://ports.ubuntu.com/ubuntu-ports/|http://mirrors.aliyun.com/ubuntu-ports/|g' /etc/apt/sources.list.d/*.sources 2>/dev/null || true; \
     fi; \
-    apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends \
-    ca-certificates \
-    curl \
-    build-essential \
-    git \
-    sudo \
-    && rm -rf /var/lib/apt/lists/*
+    ok=0; \
+    for attempt in 1 2 3; do \
+      if apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends \
+      ca-certificates \
+      curl \
+      build-essential \
+      git \
+      sudo; then \
+        ok=1; break; \
+      fi; \
+      echo "apt attempt ${attempt}/3 failed; refreshing index and retrying in 20s"; \
+      dpkg --configure -a || true; sleep 20; \
+    done; \
+    [ "$ok" = 1 ] || { echo "apt failed after 3 attempts" >&2; exit 1; }; \
+    rm -rf /var/lib/apt/lists/*
 
 # ── uv (copied from official image) ──────────────────────────────
 COPY --from=uv /uv /uvx /usr/local/bin/
